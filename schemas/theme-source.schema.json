@@ -51,6 +51,20 @@
         { "type": "null" },
         { "type": "string" }
       ]
+    },
+    "logoVariants": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lightLarge": { "type": "string" },
+        "lightSmall": { "type": "string" },
+        "darkLarge": { "type": "string" },
+        "darkSmall": { "type": "string" }
+      }
+    },
+    "defaultThemeIndex": {
+      "type": ["integer", "null"],
+      "minimum": 0
     }
   }
 }

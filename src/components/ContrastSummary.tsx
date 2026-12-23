@@ -2,6 +2,8 @@ import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import { contrastRatio } from '../utils/contrast';
 import type { HeadlampTheme } from '../types/theme';
+import { headlampLinkColor } from '../utils/headlampLink';
+import { searchHintContrastColor, terminalColors } from '../utils/headlampFallbacks';
 
 interface ContrastPair {
   label: string;
@@ -10,14 +12,17 @@ interface ContrastPair {
 }
 
 function getContrastPairs(theme: HeadlampTheme): ContrastPair[] {
+  const terminal = terminalColors(theme);
   return [
+    { label: 'Secondary text / secondary bg', foreground: theme.secondaryContrastText ?? '#000000', background: theme.secondary },
     { label: 'Body text / page bg', foreground: theme.text.primary, background: theme.background.default },
     { label: 'Body text / surface', foreground: theme.text.primary, background: theme.background.surface },
-    { label: 'Link / page bg', foreground: theme.link.color, background: theme.background.default },
+    { label: 'Link / page bg', foreground: headlampLinkColor(theme), background: theme.background.default },
     { label: 'Navbar text / navbar bg', foreground: theme.navbar.color, background: theme.navbar.background },
+    { label: 'Search hint / search bg', foreground: searchHintContrastColor(theme) ?? '', background: theme.background.default },
     { label: 'Sidebar text / sidebar bg', foreground: theme.sidebar.color, background: theme.sidebar.background },
     { label: 'Nested selected / sidebar bg', foreground: theme.sidebar.selectedColor, background: theme.sidebar.background },
-    { label: 'Terminal text / terminal bg', foreground: theme.terminal?.foreground ?? theme.text.primary, background: theme.terminal?.background ?? theme.background.default },
+    { label: 'Terminal text / terminal bg', foreground: terminal?.foreground ?? '', background: terminal?.background ?? '' },
   ];
 }
 

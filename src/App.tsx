@@ -6,7 +6,6 @@ import GlobalStyles from '@mui/material/GlobalStyles';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import Button from '@mui/material/Button';
-import IconButton from '@mui/material/IconButton';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Snackbar from '@mui/material/Snackbar';
@@ -20,12 +19,12 @@ import DeleteIcon from '@mui/icons-material/Delete';
 import LaunchIcon from '@mui/icons-material/Launch';
 import LinkIcon from '@mui/icons-material/Link';
 import ThemePanel from './components/ThemePanel';
+import WorkspaceControls, { type WorkspacePane } from './components/WorkspaceControls';
 import Preview from './components/Preview';
 import ThemeLibrary from './components/ThemeLibrary';
 import ThemeValidationSummary from './components/ThemeValidationSummary';
 import HowToUseDialog from './components/HowToUseDialog';
 import InstallInstructionsDialog from './components/InstallInstructionsDialog';
-import MobileWarningDialog from './components/MobileWarningDialog';
 import PluginMetadataDialog from './components/PluginMetadataDialog';
 import ShareLinkDialog from './components/ShareLinkDialog';
 import SubmitToLibraryDialog from './components/SubmitToLibraryDialog';
@@ -38,9 +37,12 @@ import {
   type PluginMetadata,
   type ThemeSourceMetadata,
 } from './utils/generateCode';
-import { getImportedLogoDataUrl, getImportedThemes } from './utils/themeImport';
+import { getImportedLogoDataUrl, getImportedLogoVariants, getImportedThemes } from './utils/themeImport';
+import type { LogoVariants } from './utils/logos';
 import { decodeSharedThemeState, encodeSharedThemeState } from './utils/shareTheme';
 import { validateThemesForUse } from './utils/themeValidation';
+import { selectDownloadThemes } from './utils/pluginDownload';
+import { openWebsiteDraft, saveWebsiteDraft, type WebsiteDraft } from './utils/websiteDraft';
 import type { HeadlampTheme } from './types/theme';
 
 // headlamp.dev colour palette
@@ -50,13 +52,14 @@ const HEADER_BG = '#252422';   // headlamp.dev navbar / dark app sidebar
 const PANEL_BG = '#1a1a18';    // headlamp.dev hero background
 const BORDER = 'rgba(255,255,255,0.06)';
 const WELCOME_DISMISSED_KEY = 'headlamp-theme-builder-welcome-dismissed';
-const MOBILE_WARNING_DISMISSED_KEY = 'headlamp-theme-builder-mobile-warning-dismissed';
 const THEME_BUILDER_LOGO_URL = `${import.meta.env.BASE_URL}headlamp-theme-builder.png`;
 const PUBLIC_LIBRARY_URL = `${import.meta.env.BASE_URL}library/index.json`;
 
 interface PendingPluginDownload {
   themes: HeadlampTheme[];
+  singleTheme: HeadlampTheme;
   logoDataUrl: string | null;
+  logoVariants: LogoVariants;
   initialName: string;
   source?: ThemeSourceMetadata;
 }
@@ -76,10 +79,84 @@ const appTheme = createTheme({
   },
 });
 
+const initialDraft: WebsiteDraft = {
+  lightTheme: defaultLight,
+  darkTheme: defaultDark,
+  logoDataUrl: null,
+  logoVariants: {},
+  active: 'light',
+};
+
+interface LoadedDraft {
+  draft: WebsiteDraft;
+  db: IDBDatabase | null;
+  error: string | null;
+  shared: boolean;
+}
+
 export default function App() {
+  const [loaded, setLoaded] = useState<LoadedDraft | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    let database: IDBDatabase | null = null;
+    async function load() {
+      let saved: WebsiteDraft | null = null;
+      let error: string | null = null;
+      try {
+        const result = await openWebsiteDraft();
+        database = result.db;
+        saved = result.draft;
+      } catch (reason) {
+        error = reason instanceof Error ? reason.message : String(reason);
+      }
+
+      if (cancelled) {
+        database?.close();
+        return;
+      }
+
+      let draft = saved ?? initialDraft;
+      let shared = false;
+      const url = new URL(window.location.href);
+      const sharedTheme = url.searchParams.get('theme');
+      if (sharedTheme) {
+        try {
+          const sharedState = decodeSharedThemeState(sharedTheme);
+          const themes = getImportedThemes({ themes: sharedState.themes });
+          if (!saved || window.confirm('Open the shared theme and replace your saved draft? Cancel keeps your saved draft.')) {
+            shared = true;
+            draft = {
+              lightTheme: themes.find(theme => theme.base === 'light') ?? draft.lightTheme,
+              darkTheme: themes.find(theme => theme.base === 'dark') ?? draft.darkTheme,
+              logoDataUrl: null,
+              logoVariants: {},
+              active: sharedState.active,
+            };
+          }
+        } catch (reason) {
+          window.alert(reason instanceof Error ? reason.message : 'Could not load shared theme link.');
+        }
+        url.searchParams.delete('theme');
+        window.history.replaceState(window.history.state, '', url);
+      }
+      setLoaded({ draft, db: database, error, shared });
+    }
+    void load();
+    return () => {
+      cancelled = true;
+      database?.close();
+    };
+  }, []);
+
+  if (!loaded) return <Box sx={{ p: 2 }} role="status">Loading your draft...</Box>;
+  return <Builder initial={loaded} />;
+}
+
+function Builder({ initial }: { initial: LoadedDraft }) {
   const importInputRef = useRef<HTMLInputElement>(null);
 
-  interface AppThemeSnapshot { lightTheme: HeadlampTheme; darkTheme: HeadlampTheme; logoDataUrl: string | null; }
+  type AppThemeSnapshot = Omit<WebsiteDraft, 'active'>;
   const {
     state: themeSnapshot,
     set: setThemeSnapshot,
@@ -88,11 +165,14 @@ export default function App() {
     canUndo,
     canRedo,
   } = useUndoRedo<AppThemeSnapshot>({
-    lightTheme: defaultLight,
-    darkTheme: defaultDark,
-    logoDataUrl: null,
+    lightTheme: initial.draft.lightTheme,
+    darkTheme: initial.draft.darkTheme,
+    logoDataUrl: initial.draft.logoDataUrl,
+    logoVariants: initial.draft.logoVariants,
   });
-  const { lightTheme, darkTheme, logoDataUrl } = themeSnapshot;
+  const { lightTheme, darkTheme, logoDataUrl, logoVariants } = themeSnapshot;
+  const startingSnapshot = useRef(themeSnapshot);
+  const draftChanged = useRef(initial.shared);
 
   const setLightTheme = useCallback(
     (t: HeadlampTheme) => setThemeSnapshot({ ...themeSnapshot, lightTheme: t }),
@@ -106,15 +186,21 @@ export default function App() {
     (url: string | null) => setThemeSnapshot({ ...themeSnapshot, logoDataUrl: url }),
     [themeSnapshot, setThemeSnapshot]
   );
+  const setLogoVariants = useCallback(
+    (variants: LogoVariants) => setThemeSnapshot({ ...themeSnapshot, logoVariants: variants }),
+    [themeSnapshot, setThemeSnapshot]
+  );
 
-  const [active, setActive] = useState<'light' | 'dark'>('light');
+  const [active, setActive] = useState<'light' | 'dark'>(initial.draft.active);
+  const [draftError, setDraftError] = useState(initial.error);
+  const [pane, setPane] = useState<WorkspacePane>('editor');
   const [helpOpen, setHelpOpen] = useState(false);
   const [submitDialogOpen, setSubmitDialogOpen] = useState(false);
   const [installInstructionsOpen, setInstallInstructionsOpen] = useState(false);
-  const [mobileWarningOpen, setMobileWarningOpen] = useState(false);
   const [welcomeOpen, setWelcomeOpen] = useState(false);
   const [highlightedPath, setHighlightedPath] = useState<string | null>(null);
   const [themeFileMenuAnchor, setThemeFileMenuAnchor] = useState<null | HTMLElement>(null);
+  const [moreMenuAnchor, setMoreMenuAnchor] = useState<null | HTMLElement>(null);
   const [view, setView] = useState<'builder' | 'library'>('builder');
   const [importedLibraryEntries, setImportedLibraryEntries] = useState<ThemeLibraryEntry[]>([]);
   const [pendingPluginDownload, setPendingPluginDownload] =
@@ -133,6 +219,8 @@ export default function App() {
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
+      if (e.target instanceof HTMLElement &&
+          (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) return;
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key === 'z') { e.preventDefault(); undo(); }
       if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || (e.shiftKey && e.key === 'z'))) { e.preventDefault(); redo(); }
     }
@@ -141,47 +229,18 @@ export default function App() {
   }, [undo, redo]);
 
   useEffect(() => {
-    const sharedTheme = new URLSearchParams(window.location.search).get('theme');
-    if (!sharedTheme) {
-      return;
-    }
-
-    try {
-      const sharedState = decodeSharedThemeState(sharedTheme);
-      const themes = getImportedThemes({ themes: sharedState.themes });
-      const sharedLight = themes.find(theme => theme.base === 'light');
-      const sharedDark = themes.find(theme => theme.base === 'dark');
-
-      setThemeSnapshot({
-        lightTheme: sharedLight ?? lightTheme,
-        darkTheme: sharedDark ?? darkTheme,
-        logoDataUrl: null,
-      });
-      setActive(sharedState.active);
-      setView('builder');
-    } catch (error) {
-      window.alert(error instanceof Error ? error.message : 'Could not load shared theme link.');
-    }
-  }, []);
-
-  useEffect(() => {
-    const isMobileSized = window.matchMedia('(max-width: 760px)').matches;
-    if (
-      isMobileSized &&
-      localStorage.getItem(MOBILE_WARNING_DISMISSED_KEY) !== 'true'
-    ) {
-      setMobileWarningOpen(true);
-    }
-  }, []);
+    if (!initial.db) return;
+    if (!draftChanged.current && themeSnapshot === startingSnapshot.current && active === initial.draft.active) return;
+    draftChanged.current = true;
+    void saveWebsiteDraft(initial.db, { ...themeSnapshot, active }).then(
+      () => setDraftError(null),
+      reason => setDraftError(reason instanceof Error ? reason.message : String(reason))
+    );
+  }, [initial, themeSnapshot, active]);
 
   function closeWelcome() {
     localStorage.setItem(WELCOME_DISMISSED_KEY, 'true');
     setWelcomeOpen(false);
-  }
-
-  function closeMobileWarning() {
-    localStorage.setItem(MOBILE_WARNING_DISMISSED_KEY, 'true');
-    setMobileWarningOpen(false);
   }
 
   function showHelpFromWelcome() {
@@ -208,6 +267,7 @@ export default function App() {
           lightTheme: importedLight ?? lightTheme,
           darkTheme: importedDark ?? darkTheme,
           logoDataUrl: getImportedLogoDataUrl(data),
+          logoVariants: getImportedLogoVariants(data),
         });
         setActive(preferredTheme.base);
         setView('builder');
@@ -231,7 +291,9 @@ export default function App() {
 
     setPendingPluginDownload({
       themes: bothValid ? [lightTheme, darkTheme] : [currentTheme],
+      singleTheme: currentTheme,
       logoDataUrl,
+      logoVariants,
       initialName: currentTheme.name,
       source: {
         name: currentTheme.name,
@@ -248,33 +310,43 @@ export default function App() {
     setThemeSnapshot({
       lightTheme: entryLight ?? lightTheme,
       darkTheme: entryDark ?? darkTheme,
-      logoDataUrl: null,
+      logoDataUrl: entry.logoDataUrl ?? null,
+      logoVariants: entry.logoVariants ?? {},
     });
     setActive(preferredTheme.base);
     setView('builder');
   }
 
   async function handleDownloadLibraryEntry(entry: ThemeLibraryEntry) {
+    const singleTheme = entry.themes.find(theme => theme.base === 'dark') ?? entry.themes[0];
+    if (!singleTheme) {
+      window.alert('This library entry does not contain a theme.');
+      return;
+    }
     setPendingPluginDownload({
       themes: entry.themes,
-      logoDataUrl: null,
+      singleTheme,
+      logoDataUrl: entry.logoDataUrl ?? null,
+      logoVariants: entry.logoVariants ?? {},
       initialName: entry.name,
       source: getThemeSourceMetadata(entry),
     });
   }
 
-  async function confirmPluginDownload(metadata: PluginMetadata, includeBothThemes: boolean) {
+  async function confirmPluginDownload(metadata: PluginMetadata, includeBothThemes: boolean, defaultTheme: boolean) {
     if (!pendingPluginDownload) {
       return;
     }
 
-    const themes = includeBothThemes ? pendingPluginDownload.themes : [currentTheme];
+    const themes = selectDownloadThemes(
+      pendingPluginDownload.themes, pendingPluginDownload.singleTheme, includeBothThemes
+    );
 
     await downloadPlugin(
       themes,
       pendingPluginDownload.logoDataUrl,
       metadata,
-      { source: pendingPluginDownload.source }
+      { source: pendingPluginDownload.source, logoVariants: pendingPluginDownload.logoVariants, defaultThemeIndex: defaultTheme ? themes.indexOf(pendingPluginDownload.singleTheme) : undefined }
     );
     setPendingPluginDownload(null);
     setInstallInstructionsOpen(true);
@@ -335,7 +407,7 @@ export default function App() {
           },
         }}
       />
-      <Box sx={{ display: 'flex', flexDirection: 'column', height: '100vh', bgcolor: PANEL_BG }}>
+      <Box sx={{ display: 'flex', flexDirection: 'column', height: '100dvh', minWidth: 0, overflow: 'hidden', containerType: 'inline-size', bgcolor: PANEL_BG }}>
 
         {/* Top bar — headlamp.dev style */}
         <Box
@@ -347,66 +419,43 @@ export default function App() {
             bgcolor: HEADER_BG,
             borderBottom: `1px solid ${BORDER}`,
             gap: 1,
+            flexWrap: 'wrap',
             flexShrink: 0,
           }}
         >
           {/* Logo */}
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, mr: 2 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mr: 1, '@container (max-width: 800px)': { width: '100%' } }}>
             <Box
               component="img"
               src={THEME_BUILDER_LOGO_URL}
               alt="Headlamp Theme Builder logo"
               sx={{
-                width: 85,
-                height: 85,
+                width: 48,
+                height: 48,
                 objectFit: 'contain',
                 display: 'block',
               }}
             />
-            <Typography variant="subtitle1" sx={{ fontWeight: 700, color: '#fff', fontSize: '1.75rem' }}>
+            <Typography variant="subtitle1" sx={{ fontWeight: 700, color: '#fff', fontSize: '1.1rem' }}>
               Headlamp Theme Builder
             </Typography>
           </Box>
 
-          <Box sx={{ flex: 1 }} />
+          {draftError && (
+            <Alert severity="warning">
+              Draft autosave is unavailable: {draftError} Export your work using Save / Load and reload to retry.
+            </Alert>
+          )}
 
-          <Button
-            component="a"
-            href="https://headlamp.dev/"
-            target="_blank"
-            rel="noopener noreferrer"
-            variant="text"
-            size="small"
-            endIcon={<LaunchIcon />}
-            sx={{
-              color: 'rgba(255,255,255,0.78)',
-              '&:hover': {
-                color: '#fff',
-                bgcolor: 'rgba(255,255,255,0.06)',
-              },
-              fontWeight: 700,
-              fontSize: '0.78rem',
-            }}
-          >
-            Headlamp
-          </Button>
-
-          <IconButton
-            size="small"
-            onClick={() => setHelpOpen(true)}
-            sx={{ color: 'rgba(255,255,255,0.55)', '&:hover': { color: '#fff' } }}
-            title="How to use"
-          >
-            <Typography component="span" sx={{ fontWeight: 700, lineHeight: 1 }}>
-              ?
-            </Typography>
-          </IconButton>
+          <Box sx={{ flex: 1, '@container (max-width: 800px)': { display: 'none' } }} />
 
           <Button
             variant="outlined"
             size="small"
             startIcon={<SaveAltIcon />}
             onClick={event => setThemeFileMenuAnchor(event.currentTarget)}
+            aria-haspopup="menu"
+            aria-expanded={themeFileMenuOpen}
             sx={{
               color: 'rgba(255,255,255,0.8)',
               borderColor: 'rgba(255,255,255,0.2)',
@@ -438,7 +487,7 @@ export default function App() {
             <MenuItem
               onClick={() => {
                 setThemeFileMenuAnchor(null);
-                downloadThemeJson([lightTheme, darkTheme], logoDataUrl);
+                downloadThemeJson([lightTheme, darkTheme], logoDataUrl, logoVariants);
               }}
             >
               <DownloadIcon fontSize="small" sx={{ mr: 1 }} />
@@ -478,21 +527,17 @@ export default function App() {
             Download plugin
           </Button>
 
-          <Button
-            variant="outlined"
-            size="small"
-            onClick={() => setSubmitDialogOpen(true)}
-            sx={{
-              color: 'rgba(255,255,255,0.8)',
-              borderColor: 'rgba(255,255,255,0.2)',
-              '&:hover': { borderColor: 'rgba(255,255,255,0.35)', bgcolor: 'rgba(255,255,255,0.06)' },
-              fontWeight: 700,
-              fontSize: '0.78rem',
-            }}
-            title="Submit this theme to the community library via a GitHub issue"
-          >
-            Submit to library
+          <Button size="small" onClick={event => setMoreMenuAnchor(event.currentTarget)}
+            aria-haspopup="menu" aria-expanded={Boolean(moreMenuAnchor)}>
+            More
           </Button>
+          <Menu anchorEl={moreMenuAnchor} open={Boolean(moreMenuAnchor)} onClose={() => setMoreMenuAnchor(null)}>
+            <MenuItem onClick={() => { setMoreMenuAnchor(null); setHelpOpen(true); }}>How to use</MenuItem>
+            <MenuItem onClick={() => { setMoreMenuAnchor(null); setSubmitDialogOpen(true); }}>Submit to library</MenuItem>
+            <MenuItem component="a" href="https://headlamp.dev/" target="_blank" rel="noopener noreferrer">
+              Headlamp <LaunchIcon fontSize="small" sx={{ ml: 1 }} />
+            </MenuItem>
+          </Menu>
         </Box>
 
         <Box
@@ -510,6 +555,7 @@ export default function App() {
           themes from inside the app.
         </Box>
 
+        <Box sx={{ display: 'flex', alignItems: 'center', bgcolor: HEADER_BG, borderBottom: `1px solid ${BORDER}` }}>
         <Tabs
           value={view}
           onChange={(_, nextView: 'builder' | 'library') => setView(nextView)}
@@ -517,7 +563,6 @@ export default function App() {
             px: 2,
             minHeight: 40,
             bgcolor: HEADER_BG,
-            borderBottom: `1px solid ${BORDER}`,
             '& .MuiTab-root': {
               minHeight: 40,
               color: 'rgba(255,255,255,0.62)',
@@ -534,6 +579,7 @@ export default function App() {
         >
           <Tab value="builder" label="Builder" />
           <Tab value="library" label="Library" />
+        </Tabs>
           <Box sx={{ flex: 1 }} />
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, pr: 1 }}>
             <Button
@@ -542,6 +588,7 @@ export default function App() {
               disabled={!canUndo}
               onClick={undo}
               title="Undo (Ctrl+Z)"
+              aria-label="Undo"
               sx={{ color: 'rgba(255,255,255,0.55)', fontWeight: 700, minWidth: 0, px: 1, fontSize: '0.85rem', '&:hover': { color: '#fff' } }}
             >↩</Button>
             <Button
@@ -550,33 +597,38 @@ export default function App() {
               disabled={!canRedo}
               onClick={redo}
               title="Redo (Ctrl+Y)"
+              aria-label="Redo"
               sx={{ color: 'rgba(255,255,255,0.55)', fontWeight: 700, minWidth: 0, px: 1, fontSize: '0.85rem', '&:hover': { color: '#fff' } }}
             >↪</Button>
           </Box>
-        </Tabs>
+        </Box>
 
         {/* Main split */}
         {view === 'builder' ? (
-          <Box sx={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
+          <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' }}>
+            <WorkspaceControls active={active} onActiveChange={setActive} pane={pane} onPaneChange={setPane} />
+          <Box sx={{ display: 'flex', flex: 1, minHeight: 0, overflow: 'hidden' }}>
 
             {/* Left: controls */}
             <Box
               sx={{
-                width: 280,
+                width: 340,
                 flexShrink: 0,
                 bgcolor: HEADER_BG,
                 borderRight: `1px solid ${BORDER}`,
                 overflow: 'hidden',
                 display: 'flex',
                 flexDirection: 'column',
+                '@container (max-width: 800px)': { width: '100%', display: pane === 'editor' ? 'flex' : 'none' },
               }}
             >
               <ThemePanel
                 theme={currentTheme}
                 onChange={setCurrentTheme}
-                onBaseChange={setActive}
                 logoDataUrl={logoDataUrl}
                 onLogoChange={setLogoDataUrl}
+                logoVariants={logoVariants}
+                onLogoVariantsChange={setLogoVariants}
                 onHighlightPath={setHighlightedPath}
                 uploadIcon={<UploadFileIcon fontSize="small" />}
                 deleteIcon={<DeleteIcon fontSize="small" />}
@@ -593,6 +645,9 @@ export default function App() {
                 flexDirection: 'column',
                 gap: 1,
                 bgcolor: PANEL_BG,
+                minWidth: 0,
+                minHeight: 0,
+                '@container (max-width: 800px)': { display: pane === 'preview' ? 'flex' : 'none', p: 1.5 },
               }}
             >
               <Typography
@@ -607,10 +662,17 @@ export default function App() {
                 Live preview - {active} theme
               </Typography>
               <ThemeValidationSummary result={validationResult} />
-              <Box sx={{ flex: 1, overflow: 'hidden' }}>
-                <Preview theme={currentTheme} logoDataUrl={logoDataUrl} highlightedPath={highlightedPath} />
+              <Typography variant="caption" sx={{ display: 'none', color: 'text.secondary', '@container (max-width: 800px)': { display: 'block' } }}>
+                Scroll horizontally to explore the preview.
+              </Typography>
+              <Box tabIndex={0} role="region" aria-label="Live preview, scroll horizontally"
+                sx={{ flex: 1, minHeight: 0, overflowX: 'auto', overflowY: 'hidden' }}>
+                <Box sx={{ height: '100%', minWidth: 650 }}>
+                  <Preview theme={currentTheme} logoDataUrl={logoDataUrl} logoVariants={logoVariants} highlightedPath={highlightedPath} />
+                </Box>
               </Box>
             </Box>
+          </Box>
           </Box>
         ) : (
           <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden', bgcolor: PANEL_BG }}>
@@ -634,7 +696,6 @@ export default function App() {
           </Box>
         )}
 
-        <MobileWarningDialog open={mobileWarningOpen} onClose={closeMobileWarning} />
         <WelcomeDialog
           open={welcomeOpen}
           onClose={closeWelcome}
@@ -649,6 +710,7 @@ export default function App() {
           open={Boolean(pendingPluginDownload)}
           initialName={pendingPluginDownload?.initialName ?? currentTheme.name}
           hasBothThemes={(pendingPluginDownload?.themes.length ?? 0) > 1}
+          singleThemeName={pendingPluginDownload?.singleTheme.name}
           onClose={() => setPendingPluginDownload(null)}
           onConfirm={confirmPluginDownload}
         />

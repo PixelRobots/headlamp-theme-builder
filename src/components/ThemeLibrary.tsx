@@ -18,6 +18,7 @@ import {
 } from '../library/themeLibrary';
 import type { HeadlampTheme } from '../types/theme';
 import { getImportedLibraryEntry, normalizeThemeImportUrl } from '../utils/themeImport';
+import { searchHintColor } from '../utils/headlampFallbacks';
 
 const PAGE_SIZE = 12;
 
@@ -142,7 +143,7 @@ function MiniPreview({ theme }: { theme: HeadlampTheme }) {
       <Box sx={{ height: 24, bgcolor: theme.navbar.background, display: 'flex', alignItems: 'center', px: 1, gap: 0.75 }}>
         <Box sx={{ width: 38, height: 8, borderRadius: 0.5, bgcolor: theme.navbar.color, opacity: 0.85 }} />
         <Box sx={{ flex: 1 }} />
-        <Box sx={{ width: 26, height: 10, borderRadius: 0.5, border: '1px solid', borderColor: theme.navbar.searchHint ?? theme.navbar.color }} />
+        <Box sx={{ width: 26, height: 10, borderRadius: 0.5, bgcolor: theme.background.default, border: '1px solid', borderColor: searchHintColor(theme) }} />
       </Box>
       <Box sx={{ display: 'flex', height: 'calc(100% - 24px)' }}>
         <Box sx={{ width: 54, bgcolor: theme.sidebar.background, p: 0.75 }}>
@@ -699,7 +700,6 @@ export default function ThemeLibrary({
           anchorEl={applyMenu?.anchorEl ?? null}
           open={Boolean(applyMenu)}
           onClose={() => setApplyMenu(null)}
-          slotProps={{ list: { dense: true } }}
         >
           {applyMenu &&
             getApplyableThemes(applyMenu.entry).map(theme => (

@@ -11,7 +11,7 @@ const STEPS = [
   {
     step: '1',
     title: 'Build your theme',
-    body: 'Use the colour pickers on the left to customise each part of the Headlamp UI. Switch between Light and Dark to configure both variants independently.',
+    body: 'Use the Light and Dark buttons above the workspace to edit each variant independently. Open the colour groups to customise the Headlamp UI. On narrow screens, use Editor and Preview to switch views; scroll the preview horizontally to explore it.',
   },
   {
     step: '2',

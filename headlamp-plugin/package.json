@@ -22,7 +22,7 @@
     "package": "headlamp-plugin package",
     "tsc": "tsc --noEmit",
     "storybook": "headlamp-plugin storybook",
-    "test": "vitest -c node_modules/@kinvolk/headlamp-plugin/config/vite.config.mjs",
+    "test": "vitest -c vitest.config.ts",
     "storybook-build": "headlamp-plugin storybook-build"
   },
   "keywords": [
@@ -45,7 +45,8 @@
     "react-colorful": "^5.6.1"
   },
   "devDependencies": {
-    "@kinvolk/headlamp-plugin": "^0.14.0"
+    "@kinvolk/headlamp-plugin": "^0.14.0",
+    "fake-indexeddb": "^6.2.5"
   },
   "overrides": {
     "typescript": "5.6.2"

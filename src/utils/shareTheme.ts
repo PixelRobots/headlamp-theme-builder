@@ -12,6 +12,7 @@ const SHARE_FIELDS = [
   ['b', 'base'],
   ['p', 'primary'],
   ['s', 'secondary'],
+  ['st', 'secondaryContrastText'],
   ['tp', 'text.primary'],
   ['lc', 'link.color'],
   ['bd', 'background.default'],
@@ -51,7 +52,11 @@ const SHARE_FIELDS = [
 
 type ShareField = (typeof SHARE_FIELDS)[number];
 type ShareFieldKey = ShareField[0];
-type ShareThemeDelta = Record<ShareFieldKey, unknown> & { b: 'light' | 'dark' };
+type ShareThemeDelta = Record<ShareFieldKey, unknown> & {
+  b: 'light' | 'dark';
+  tx?: HeadlampTheme['terminal'] | null;
+  nx?: true;
+};
 
 interface CompactSharedThemeState {
   v: 2;
@@ -94,10 +99,16 @@ function baseThemeFor(theme: HeadlampTheme) {
 function toShareDelta(theme: HeadlampTheme): ShareThemeDelta {
   const baseTheme = baseThemeFor(theme);
   const delta = { b: theme.base } as ShareThemeDelta;
+  if (theme.navbar.searchHint === undefined) delta.nx = true;
+  const sparseTerminal = SHARE_FIELDS.some(([, path]) =>
+    path.startsWith('terminal.') && getPath(theme, path) === undefined
+  );
+  if (sparseTerminal) delta.tx = theme.terminal ?? null;
 
   SHARE_FIELDS.forEach(([key, path]) => {
     const value = getPath(theme, path);
-    if (key === 'b' || valuesEqual(value, getPath(baseTheme, path))) {
+    if (key === 'b' || (sparseTerminal && path.startsWith('terminal.')) ||
+      (key !== 'st' && valuesEqual(value, getPath(baseTheme, path)))) {
       return;
     }
     delta[key] = value;
@@ -116,7 +127,11 @@ function fromShareDelta(delta: ShareThemeDelta): HeadlampTheme {
     setPath(partialTheme, path, delta[key]);
   });
 
-  return completeTheme(partialTheme as unknown as HeadlampTheme);
+  const theme = completeTheme(partialTheme as unknown as HeadlampTheme);
+  if (delta.nx === true) delete theme.navbar.searchHint;
+  if (delta.tx === null) delete theme.terminal;
+  else if (delta.tx !== undefined) theme.terminal = delta.tx;
+  return theme;
 }
 
 function encodeBase64Url(value: string) {

@@ -2,6 +2,7 @@
   "extends": "./node_modules/@kinvolk/headlamp-plugin/config/plugins-tsconfig.json",
   "compilerOptions": {
     "baseUrl": ".",
+    "module": "ESNext",
     "paths": {
       "@builder/*": ["../src/*"]
     },

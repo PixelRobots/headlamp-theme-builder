@@ -42,6 +42,7 @@ updateJson('headlamp-plugin/package-lock.json', data => {
 let artifactHub = readText('headlamp-plugin/artifacthub-pkg.yml')
   .replace(/^version: .+$/m, `version: ${version}`)
   .replace(/version: \d+\.\d+\.\d+/g, `version: ${version}`)
+  .replace(/headlamp\/plugin\/version-compat: "[^"]+"/, 'headlamp/plugin/version-compat: ">=0.47"')
   .replace(
     /releases\/download\/v[^/]+\/headlamp-theme-builder-[^"]+\.tar\.gz/g,
     `releases/download/v${version}/headlamp-theme-builder-${version}.tar.gz`

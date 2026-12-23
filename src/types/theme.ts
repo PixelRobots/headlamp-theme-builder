@@ -7,6 +7,7 @@ export interface HeadlampTheme {
   base: 'light' | 'dark';
   primary: string;
   secondary: string;
+  secondaryContrastText?: string;
   text: { primary: string };
   link: { color: string };
   background: {
@@ -58,6 +59,7 @@ export interface HeadlampTheme {
 export type ColourKey =
   | 'primary'
   | 'secondary'
+  | 'secondaryContrastText'
   | 'text.primary'
   | 'link.color'
   | 'background.default'

@@ -2,6 +2,33 @@
 
 All notable changes to Headlamp Theme Builder are documented here.
 
+## Unreleased
+
+### Website & Plugin
+- Persist website drafts and logos locally, warn when autosave fails, and protect saved drafts when opening share links.
+- Improved compatibility of shared editor controls with Headlamp's MUI version.
+- Added automated website draft recovery tests and updated website build dependencies.
+- Reorganised the editor around colour controls and added prominent light/dark and narrow-screen editor/preview switches.
+- Made colour pickers keyboard-accessible, fixed preview styles affecting the editor, and streamlined responsive toolbars.
+- Matched the dark-theme link preview and contrast checks to Headlamp 0.47, which overrides the configured link colour.
+- Matched automatic terminal and search-hint colours in previews and contrast checks to Headlamp 0.47, and added controls to restore automatic colours.
+- Preserved absent and partial terminal overrides through imports, saved plugin state, and new share links.
+- Added secondary contrast-text editing, preview, validation and share-link support.
+- Updated bundled and public templates to use readable secondary text colours.
+- Added adaptive large/small logos for light and dark navbar backgrounds, retaining compatibility with single-logo imports.
+- Added an opt-in default theme for downloaded plugins when the user has not selected a theme.
+- Fixed single-variant library plugin downloads exporting the unrelated builder theme.
+- Fixed edited starter themes named Light or Dark being skipped when applied or downloaded; reserved names receive custom aliases.
+- Updated the sidebar preview and generated plugins for Headlamp 0.47 cluster-source text contrast.
+- Added quick-swap setup guidance to the installation instructions.
+
+### Plugin only
+- Updated the catalog compatibility minimum to Headlamp 0.47, the version verified for this release.
+- Improved current-theme import to retain registered theme settings and select the matching light or dark tab.
+- Made theme application respect administrator locks and Headlamp's remembered quick-swap and system-appearance choices.
+- Added an opt-in option to apply the builder's light and dark themes as the fixed quick-swap pair, respecting administrator theme locks.
+- Preserved builder-created quick-swap themes when another library theme is applied.
+
 ## v1.3.0 - 2026-07-06
 
 ### Website & Plugin

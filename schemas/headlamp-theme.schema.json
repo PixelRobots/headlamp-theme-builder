@@ -20,6 +20,7 @@
     "base": { "enum": ["light", "dark"] },
     "primary": { "$ref": "#/$defs/hexColour" },
     "secondary": { "$ref": "#/$defs/hexColour" },
+    "secondaryContrastText": { "$ref": "#/$defs/hexColour" },
     "text": {
       "type": "object",
       "required": ["primary"],

@@ -83,6 +83,7 @@ export const defaultDark: HeadlampTheme = {
   base: 'dark',
   primary: '#ffffff',
   secondary: '#1b1a19',
+  secondaryContrastText: '#faf9f8',
   text: { primary: '#faf9f8' },
   link: { color: '#6fb3f2' },
   background: {
@@ -130,7 +131,14 @@ export const defaultDark: HeadlampTheme = {
   buttonTextTransform: 'none',
 };
 
-export function completeTheme(theme: HeadlampTheme): HeadlampTheme {
+export function completeTheme(theme: HeadlampTheme, preserveOptionals = false): HeadlampTheme {
   const baseTheme = theme.base === 'dark' ? defaultDark : defaultLight;
-  return mergeDeep(baseTheme, theme);
+  const completed = mergeDeep(baseTheme, theme);
+  if (theme.secondaryContrastText === undefined) delete completed.secondaryContrastText;
+  if (preserveOptionals) {
+    if (theme.navbar?.searchHint === undefined) delete completed.navbar.searchHint;
+    if (theme.terminal === undefined) delete completed.terminal;
+    else completed.terminal = theme.terminal;
+  }
+  return completed;
 }

@@ -1,5 +1,6 @@
 import { completeTheme } from '../defaults/defaultTheme';
 import type { HeadlampTheme } from '../types/theme';
+import type { LogoVariants } from '../utils/logos';
 import aksInspired from './themes/aks-inspired.json';
 import dracula from './themes/dracula.json';
 import eksInspired from './themes/eks-inspired.json';
@@ -20,6 +21,8 @@ export interface ThemeLibraryEntry {
   tags: string[];
   jsonUrl?: string;
   themes: HeadlampTheme[];
+  logoDataUrl?: string | null;
+  logoVariants?: LogoVariants;
 }
 
 export interface RawThemeLibraryEntry {
@@ -29,6 +32,8 @@ export interface RawThemeLibraryEntry {
   tags?: string[];
   jsonUrl?: string;
   themes: Array<Partial<HeadlampTheme> & Pick<HeadlampTheme, 'name' | 'base'>>;
+  logoDataUrl?: string | null;
+  logoVariants?: LogoVariants;
 }
 
 export function normalizeThemeLibraryEntry(entry: RawThemeLibraryEntry): ThemeLibraryEntry {
@@ -38,7 +43,9 @@ export function normalizeThemeLibraryEntry(entry: RawThemeLibraryEntry): ThemeLi
     description: entry.description,
     tags: entry.tags ?? [],
     jsonUrl: entry.jsonUrl,
-    themes: entry.themes.map(theme => completeTheme(theme as HeadlampTheme)),
+    themes: entry.themes.map(theme => completeTheme(theme as HeadlampTheme, true)),
+    logoDataUrl: entry.logoDataUrl,
+    logoVariants: entry.logoVariants,
   };
 }
 

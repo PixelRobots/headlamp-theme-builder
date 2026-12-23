@@ -49,6 +49,7 @@
       "base": "dark",
       "primary": "#ffdd00",
       "secondary": "#1f2937",
+      "secondaryContrastText": "#ffffff",
       "text": { "primary": "#ffffff" },
       "link": { "color": "#8cc8ff" },
       "background": { "default": "#000000", "surface": "#111827", "muted": "#1f2937" },

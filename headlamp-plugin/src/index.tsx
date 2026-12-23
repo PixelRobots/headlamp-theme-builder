@@ -7,18 +7,23 @@ import SubmitToLibraryDialog from '@builder/components/SubmitToLibraryDialog';
 import ThemeLibrary from '@builder/components/ThemeLibrary';
 import ThemePanel from '@builder/components/ThemePanel';
 import ThemeValidationSummary from '@builder/components/ThemeValidationSummary';
+import WorkspaceControls, { type WorkspacePane } from '@builder/components/WorkspaceControls';
 import { completeTheme, defaultDark, defaultLight } from '@builder/defaults/defaultTheme';
 import { useUndoRedo } from '@builder/hooks/useUndoRedo';
 import { themeLibrary, type ThemeLibraryEntry } from '@builder/library/themeLibrary';
 import type { HeadlampTheme } from '@builder/types/theme';
+import { installClusterSourceStyles } from '@builder/utils/clusterSourceStyles';
 import {
   downloadPlugin,
   type PluginMetadata,
   slugify,
   type ThemeSourceMetadata,
 } from '@builder/utils/generateCode';
+import { type LogoVariants,readLogoVariants, selectLogo } from '@builder/utils/logos';
 import { muiToHeadlampTheme } from '@builder/utils/muiToHeadlampTheme';
 import { detectOS, pluginArchiveFormat } from '@builder/utils/os';
+import { selectDownloadThemes } from '@builder/utils/pluginDownload';
+import { customThemeNames } from '@builder/utils/themeNames';
 import { validateThemesForUse } from '@builder/utils/themeValidation';
 import {
   AppLogoProps,
@@ -32,12 +37,27 @@ import {
 import type { AppTheme } from '@kinvolk/headlamp-plugin/lib/lib/AppTheme';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import Checkbox from '@mui/material/Checkbox';
 import CssBaseline from '@mui/material/CssBaseline';
+import FormControlLabel from '@mui/material/FormControlLabel';
+import Menu from '@mui/material/Menu';
+import MenuItem from '@mui/material/MenuItem';
 import { useTheme } from '@mui/material/styles';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import Typography from '@mui/material/Typography';
 import { useCallback, useEffect, useState } from 'react';
+import { useSelector } from 'react-redux';
+import {
+  getSavedQuickSwapThemes,
+  preserveQuickSwapThemes,
+  quickSwapPairError,
+  quickSwapPolicyError,
+  type QuickSwapPolicyState,
+  selectTheme,
+  setQuickSwapPair,
+  themeSelectionError,
+} from './quickSwap';
 
 const APPLIED_THEME_STORAGE_KEY = 'headlamp-theme-builder-plugin-state';
 const BUILDER_DRAFT_STORAGE_KEY = 'headlamp-theme-builder-draft-state';
@@ -56,11 +76,14 @@ interface BuilderPluginState {
   lightTheme: HeadlampTheme;
   darkTheme: HeadlampTheme;
   logoDataUrl: string | null;
+  logoVariants: LogoVariants;
 }
 
 interface PendingPluginDownload {
   themes: HeadlampTheme[];
+  singleTheme: HeadlampTheme;
   logoDataUrl: string | null;
+  logoVariants: LogoVariants;
   initialName: string;
   source?: ThemeSourceMetadata;
 }
@@ -74,11 +97,13 @@ function readThemeState(storageKey: string): BuilderPluginState | null {
   try {
     const state = JSON.parse(raw) as BuilderPluginState;
     return {
-      lightTheme: completeTheme(state.lightTheme),
-      darkTheme: completeTheme(state.darkTheme),
+      lightTheme: completeTheme(state.lightTheme, true),
+      darkTheme: completeTheme(state.darkTheme, true),
       logoDataUrl: state.logoDataUrl ?? null,
+      logoVariants: readLogoVariants(state.logoVariants),
     };
-  } catch {
+  } catch (error) {
+    console.error(`Could not read theme state from ${storageKey}:`, error);
     return null;
   }
 }
@@ -107,14 +132,16 @@ function readImportedLibraryEntries(): ThemeLibraryEntry[] {
 
 function ThemeBuilderLogo(props: AppLogoProps) {
   const state = readAppliedState();
-  if (!state?.logoDataUrl) {
+  if (!state) {
     return null;
   }
 
-  const { logoType, className } = props;
+  const { logoType, className, themeName } = props;
+  const logo = selectLogo(state.logoDataUrl, state.logoVariants, themeName === 'dark' ? 'dark' : 'light', logoType === 'small' ? 'small' : 'large');
+  if (!logo) return null;
   return (
     <img
-      src={state.logoDataUrl}
+      src={logo}
       alt="logo"
       className={className}
       style={{
@@ -129,6 +156,7 @@ function ThemeBuilderLogo(props: AppLogoProps) {
 }
 
 function registerStoredBuilderTheme() {
+  getSavedQuickSwapThemes().forEach(theme => registerAppTheme(theme as AppTheme));
   const state = readAppliedState();
   if (!state) {
     return;
@@ -138,7 +166,7 @@ function registerStoredBuilderTheme() {
     registerAppTheme(theme as AppTheme)
   );
 
-  if (state.logoDataUrl) {
+  if (selectLogo(state.logoDataUrl, state.logoVariants, 'light', 'large')) {
     registerAppLogo(ThemeBuilderLogo);
   }
 }
@@ -152,20 +180,20 @@ function saveBuilderDraft(state: BuilderPluginState) {
 }
 
 function saveAppliedTheme(state: BuilderPluginState, active: 'light' | 'dark') {
-  localStorage.setItem(APPLIED_THEME_STORAGE_KEY, JSON.stringify(state));
+  const [lightTheme, darkTheme] = customThemeNames([state.lightTheme, state.darkTheme]);
+  const appliedState = { ...state, lightTheme, darkTheme };
+  preserveQuickSwapThemes(readAppliedState(), appliedState);
+  localStorage.setItem(APPLIED_THEME_STORAGE_KEY, JSON.stringify(appliedState));
 
-  getCustomThemes([state.lightTheme, state.darkTheme]).forEach(theme =>
+  getCustomThemes([appliedState.lightTheme, appliedState.darkTheme]).forEach(theme =>
     registerAppTheme(theme as AppTheme)
   );
 
-  if (state.logoDataUrl) {
+  if (selectLogo(appliedState.logoDataUrl, appliedState.logoVariants, 'light', 'large')) {
     registerAppLogo(ThemeBuilderLogo);
   }
 
-  localStorage.setItem(
-    THEME_PREFERENCE_KEY,
-    active === 'light' ? state.lightTheme.name : state.darkTheme.name
-  );
+  selectTheme(active === 'light' ? appliedState.lightTheme : appliedState.darkTheme);
 }
 
 function resetBuilderTheme() {
@@ -176,11 +204,17 @@ function resetBuilderTheme() {
 
 function ThemeBuilderPage() {
   const headlampTheme = useTheme();
+  const registeredTheme = useSelector((state: { theme: { name: string; appThemes: AppTheme[] } }) =>
+    state.theme.appThemes.find(theme => theme.name === state.theme.name)
+  );
+  const quickSwapPolicy = useSelector((state: QuickSwapPolicyState) => quickSwapPolicyError(state));
+  const selectionError = useSelector((state: QuickSwapPolicyState) => themeSelectionError(state));
   const storedState = readBuilderDraftState();
   const initialSnapshot: BuilderPluginState = {
     lightTheme: storedState?.lightTheme ?? defaultLight,
     darkTheme: storedState?.darkTheme ?? defaultDark,
     logoDataUrl: storedState?.logoDataUrl ?? null,
+    logoVariants: storedState?.logoVariants ?? {},
   };
   const {
     state: themeSnapshot,
@@ -194,6 +228,7 @@ function ThemeBuilderPage() {
   const lightTheme = themeSnapshot.lightTheme;
   const darkTheme = themeSnapshot.darkTheme;
   const logoDataUrl = themeSnapshot.logoDataUrl;
+  const logoVariants = themeSnapshot.logoVariants;
 
   const setLightTheme = useCallback(
     (t: HeadlampTheme) => setThemeSnapshot({ ...themeSnapshot, lightTheme: t }),
@@ -207,7 +242,14 @@ function ThemeBuilderPage() {
     (url: string | null) => setThemeSnapshot({ ...themeSnapshot, logoDataUrl: url }),
     [themeSnapshot, setThemeSnapshot]
   );
+  const setLogoVariants = useCallback(
+    (variants: LogoVariants) => setThemeSnapshot({ ...themeSnapshot, logoVariants: variants }),
+    [themeSnapshot, setThemeSnapshot]
+  );
   const [active, setActive] = useState<'light' | 'dark'>('light');
+  const [pane, setPane] = useState<WorkspacePane>('editor');
+  const [moreMenuAnchor, setMoreMenuAnchor] = useState<HTMLElement | null>(null);
+  const [configureQuickSwap, setConfigureQuickSwap] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [submitDialogOpen, setSubmitDialogOpen] = useState(false);
   const [installInstructionsOpen, setInstallInstructionsOpen] = useState(false);
@@ -238,6 +280,8 @@ function ThemeBuilderPage() {
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
+      if (e.target instanceof HTMLElement &&
+          (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) return;
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key === 'z') {
         e.preventDefault();
         undo();
@@ -262,26 +306,54 @@ function ThemeBuilderPage() {
   }, [importedLibraryEntries]);
 
   function handleApply() {
+    if (selectionError) {
+      setStatus(selectionError);
+      return;
+    }
     if (validationResult.errors.length > 0) {
       setStatus(`Fix theme errors before applying: ${validationResult.errors[0]}`);
       return;
     }
 
-    saveAppliedTheme({ lightTheme, darkTheme, logoDataUrl }, active);
-    setStatus(`Applied ${active === 'light' ? lightTheme.name : darkTheme.name}. Reloading...`);
+    const [appliedLight, appliedDark] = customThemeNames([lightTheme, darkTheme]);
+    if (configureQuickSwap) {
+      const error = quickSwapPolicy ?? quickSwapPairError(appliedLight, appliedDark);
+      if (error) {
+        setStatus(error);
+        return;
+      }
+    }
+
+    try {
+      saveAppliedTheme({ lightTheme: appliedLight, darkTheme: appliedDark, logoDataUrl, logoVariants }, active);
+      if (configureQuickSwap) {
+        setQuickSwapPair(appliedLight, appliedDark);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setStatus(`Could not apply theme settings: ${message}. Some settings may have been saved.`);
+      return;
+    }
+    setStatus(`Applied ${active === 'light' ? appliedLight.name : appliedDark.name}. Reloading...`);
     window.setTimeout(() => window.location.reload(), 500);
   }
 
   function handleImportCurrentTheme() {
-    const name = active === 'light' ? 'My Light Theme' : 'My Dark Theme';
-    const imported = muiToHeadlampTheme(headlampTheme, name);
-    if (active === 'light') {
-      setLightTheme(imported);
-    } else {
-      setDarkTheme(imported);
-    }
-    setStatus(`Imported current ${active} theme colours as starting point.`);
-    setTimeout(() => setStatus(null), 3000);
+    const base = headlampTheme.palette.mode;
+    const name = base === 'light' ? 'My Light Theme' : 'My Dark Theme';
+    const imported = muiToHeadlampTheme(headlampTheme, name, registeredTheme);
+    setThemeSnapshot({
+      ...themeSnapshot,
+      ...(base === 'light' ? { lightTheme: imported } : { darkTheme: imported }),
+    });
+    setActive(base);
+    const errors = validateThemesForUse([imported]).errors;
+    const source = registeredTheme
+      ? `Imported current ${base} theme`
+      : `Imported current ${base} palette only; the registered theme was unavailable`;
+    setStatus(errors.length
+      ? `${source}. Some colours need editing: ${errors[0]}`
+      : `${source}. Logos are not imported.`);
   }
 
   async function handleDownloadPlugin() {
@@ -295,7 +367,9 @@ function ThemeBuilderPage() {
 
     setPendingPluginDownload({
       themes: bothValid ? [lightTheme, darkTheme] : [currentTheme],
+      singleTheme: currentTheme,
       logoDataUrl,
+      logoVariants,
       initialName: currentTheme.name,
       source: {
         name: currentTheme.name,
@@ -325,47 +399,71 @@ function ThemeBuilderPage() {
   function loadLibraryEntry(entry: ThemeLibraryEntry) {
     const nextState = getLibraryThemes(entry, undefined, themeSnapshot);
 
-    setThemeSnapshot({ lightTheme: nextState.lightTheme, darkTheme: nextState.darkTheme, logoDataUrl: null });
+    setThemeSnapshot({ lightTheme: nextState.lightTheme, darkTheme: nextState.darkTheme, logoDataUrl: entry.logoDataUrl ?? null, logoVariants: entry.logoVariants ?? {} });
     setActive(nextState.activeTheme);
     setView('builder');
   }
 
   function applyLibraryEntry(entry: ThemeLibraryEntry, selectedTheme?: HeadlampTheme) {
-    const fallbackState = readAppliedState() ?? { lightTheme: defaultLight, darkTheme: defaultDark, logoDataUrl: null };
+    if (selectionError) {
+      setStatus(selectionError);
+      return;
+    }
+    if (!entry.themes.length) {
+      setStatus('This library entry does not contain a theme.');
+      return;
+    }
+    const fallbackState = readAppliedState() ?? { lightTheme: defaultLight, darkTheme: defaultDark, logoDataUrl: null, logoVariants: {} };
     const nextState = getLibraryThemes(entry, selectedTheme, fallbackState);
     const nextBuilderState = {
       lightTheme: nextState.lightTheme,
       darkTheme: nextState.darkTheme,
-      logoDataUrl: null,
+      logoDataUrl: entry.logoDataUrl ?? null,
+      logoVariants: entry.logoVariants ?? {},
     };
 
-    saveAppliedTheme(nextBuilderState, nextState.activeTheme);
+    try {
+      saveAppliedTheme(nextBuilderState, nextState.activeTheme);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setStatus(`Could not apply theme settings: ${message}. Some settings may have been saved.`);
+      return;
+    }
     setStatus(`Applied ${entry.name}. Reloading...`);
     window.setTimeout(() => window.location.reload(), 500);
   }
 
   async function handleDownloadLibraryEntry(entry: ThemeLibraryEntry) {
+    const singleTheme = entry.themes.find(theme => theme.base === 'dark') ?? entry.themes[0];
+    if (!singleTheme) {
+      setStatus('This library entry does not contain a theme.');
+      return;
+    }
     setPendingPluginDownload({
       themes: entry.themes,
-      logoDataUrl: null,
+      singleTheme,
+      logoDataUrl: entry.logoDataUrl ?? null,
+      logoVariants: entry.logoVariants ?? {},
       initialName: entry.name,
       source: getThemeSourceMetadata(entry),
     });
   }
 
-  async function confirmPluginDownload(metadata: PluginMetadata, includeBothThemes: boolean) {
+  async function confirmPluginDownload(metadata: PluginMetadata, includeBothThemes: boolean, defaultTheme: boolean) {
     if (!pendingPluginDownload) {
       return;
     }
 
-    const themes = includeBothThemes ? pendingPluginDownload.themes : [currentTheme];
+    const themes = selectDownloadThemes(
+      pendingPluginDownload.themes, pendingPluginDownload.singleTheme, includeBothThemes
+    );
     const folderName = slugify(metadata.name || themes[0]?.name || 'my-theme');
     const format = pluginArchiveFormat(detectOS());
     await downloadPlugin(
       themes,
       pendingPluginDownload.logoDataUrl,
       metadata,
-      { source: pendingPluginDownload.source, format }
+      { source: pendingPluginDownload.source, format, logoVariants: pendingPluginDownload.logoVariants, defaultThemeIndex: defaultTheme ? themes.indexOf(pendingPluginDownload.singleTheme) : undefined }
     );
     setLastPluginFolderName(folderName);
     setPendingPluginDownload(null);
@@ -383,6 +481,7 @@ function ThemeBuilderPage() {
           minHeight: 0,
           overflow: 'hidden',
           bgcolor: shellBackground,
+          containerType: 'inline-size',
         }}
       >
         <Box
@@ -394,10 +493,11 @@ function ThemeBuilderPage() {
             bgcolor: panelBackground,
             borderBottom: `1px solid ${borderColor}`,
             gap: 1,
+            flexWrap: 'wrap',
             flexShrink: 0,
           }}
         >
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, mr: 2 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mr: 1, '@container (max-width: 800px)': { width: '100%' } }}>
             <Box
               component="img"
               src={ThemeBuilderLogoUrl}
@@ -414,13 +514,7 @@ function ThemeBuilderPage() {
             </Typography>
           </Box>
 
-          {status && (
-            <Typography variant="caption" sx={{ color: 'text.secondary', ml: 1 }}>
-              {status}
-            </Typography>
-          )}
-
-          <Box sx={{ flex: 1 }} />
+          <Box sx={{ flex: 1, '@container (max-width: 800px)': { display: 'none' } }} />
 
           <Button
             variant="outlined"
@@ -459,49 +553,6 @@ function ThemeBuilderPage() {
           </Button>
 
           <Button
-            variant="text"
-            size="small"
-            onClick={handleImportCurrentTheme}
-            sx={{ color: subduedText, fontWeight: 700, fontSize: '0.78rem' }}
-            title={`Import current Headlamp ${active} theme colours as a starting point`}
-          >
-            Import current theme
-          </Button>
-
-          <Button
-            variant="text"
-            size="small"
-            onClick={() => setSubmitDialogOpen(true)}
-            sx={{ color: subduedText, fontWeight: 700, fontSize: '0.78rem' }}
-            title="Submit this theme to the community library via a GitHub issue"
-          >
-            Submit to library
-          </Button>
-
-          <Button
-            variant="text"
-            size="small"
-            onClick={() => setHelpOpen(true)}
-          >
-            Help
-          </Button>
-
-          <Button
-            variant="outlined"
-            size="small"
-            onClick={resetBuilderTheme}
-            sx={{
-              borderColor,
-              color: subduedText,
-              '&:hover': { borderColor: primary, color: 'text.primary' },
-              fontWeight: 700,
-              fontSize: '0.78rem',
-            }}
-          >
-            Reset applied
-          </Button>
-
-          <Button
             variant="outlined"
             size="small"
             onClick={handleApply}
@@ -530,6 +581,24 @@ function ThemeBuilderPage() {
           >
             Download plugin
           </Button>
+          <Button size="small" onClick={event => setMoreMenuAnchor(event.currentTarget)}
+            aria-haspopup="menu" aria-expanded={Boolean(moreMenuAnchor)}>
+            More
+          </Button>
+          <Menu anchorEl={moreMenuAnchor} open={Boolean(moreMenuAnchor)} onClose={() => setMoreMenuAnchor(null)}>
+            <MenuItem onClick={() => { setMoreMenuAnchor(null); handleImportCurrentTheme(); }}>Import current theme</MenuItem>
+            <MenuItem onClick={() => { setMoreMenuAnchor(null); setSubmitDialogOpen(true); }}>Submit to library</MenuItem>
+            <MenuItem onClick={() => { setMoreMenuAnchor(null); setHelpOpen(true); }}>Help</MenuItem>
+            <MenuItem onClick={() => {
+              setMoreMenuAnchor(null);
+              if (selectionError) setStatus(selectionError);
+              else resetBuilderTheme();
+            }}>Reset applied</MenuItem>
+          </Menu>
+        </Box>
+
+        <Box role="status" aria-live="polite">
+          {status && <Typography component="div" variant="caption" sx={{ color: 'text.secondary', px: 2, py: 0.5 }}>{status}</Typography>}
         </Box>
 
         <Tabs
@@ -559,10 +628,28 @@ function ThemeBuilderPage() {
         </Tabs>
 
         {view === 'builder' ? (
+          <Box sx={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' }}>
+            <WorkspaceControls active={active} onActiveChange={setActive} pane={pane} onPaneChange={setPane} />
+            <Box sx={{ px: 2, bgcolor: panelBackground, flexShrink: 0 }}>
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    checked={configureQuickSwap}
+                    disabled={Boolean(quickSwapPolicy)}
+                    onChange={event => setConfigureQuickSwap(event.target.checked)}
+                    size="small"
+                  />
+                }
+                label="On apply, use these themes as the fixed quick-swap pair"
+              />
+              <Typography component="div" variant="caption" color="text.secondary">
+                {quickSwapPolicy ?? 'Requires two differently named themes. Keeps your quick-swap and system appearance switches unchanged.'}
+              </Typography>
+            </Box>
           <Box sx={{ display: 'flex', flex: 1, minHeight: 0, overflow: 'hidden' }}>
             <Box
               sx={{
-                width: 300,
+                width: 340,
                 flexShrink: 0,
                 height: '100%',
                 bgcolor: panelBackground,
@@ -571,14 +658,16 @@ function ThemeBuilderPage() {
                 display: 'flex',
                 flexDirection: 'column',
                 minHeight: 0,
+                '@container (max-width: 800px)': { width: '100%', display: pane === 'editor' ? 'flex' : 'none' },
               }}
             >
               <ThemePanel
                 theme={currentTheme}
                 onChange={setCurrentTheme}
-                onBaseChange={setActive}
                 logoDataUrl={logoDataUrl}
                 onLogoChange={setLogoDataUrl}
+                logoVariants={logoVariants}
+                onLogoVariantsChange={setLogoVariants}
                 onHighlightPath={setHighlightedPath}
               />
             </Box>
@@ -594,6 +683,7 @@ function ThemeBuilderPage() {
                 bgcolor: shellBackground,
                 minWidth: 0,
                 minHeight: 0,
+                '@container (max-width: 800px)': { display: pane === 'preview' ? 'flex' : 'none', p: 1.5 },
               }}
             >
               <Typography
@@ -607,11 +697,18 @@ function ThemeBuilderPage() {
               >
                 Live preview - {active} theme
               </Typography>
+              <Typography variant="caption" sx={{ display: 'none', color: 'text.secondary', '@container (max-width: 800px)': { display: 'block' } }}>
+                Scroll horizontally to explore the preview.
+              </Typography>
               <ThemeValidationSummary result={validationResult} />
-              <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
-                <Preview theme={currentTheme} logoDataUrl={logoDataUrl} highlightedPath={highlightedPath} />
+              <Box tabIndex={0} role="region" aria-label="Live preview, scroll horizontally"
+                sx={{ flex: 1, minHeight: 0, overflowX: 'auto', overflowY: 'hidden' }}>
+                <Box sx={{ height: '100%', minWidth: 650 }}>
+                  <Preview theme={currentTheme} logoDataUrl={logoDataUrl} logoVariants={logoVariants} highlightedPath={highlightedPath} />
+                </Box>
               </Box>
             </Box>
+          </Box>
           </Box>
         ) : (
           <Box
@@ -660,6 +757,7 @@ function ThemeBuilderPage() {
           open={Boolean(pendingPluginDownload)}
           initialName={pendingPluginDownload?.initialName ?? currentTheme.name}
           hasBothThemes={(pendingPluginDownload?.themes.length ?? 0) > 1}
+          singleThemeName={pendingPluginDownload?.singleTheme.name}
           onClose={() => setPendingPluginDownload(null)}
           onConfirm={confirmPluginDownload}
         />
@@ -705,6 +803,7 @@ const themeBuilderRoute = {
 };
 
 function registerThemeBuilder() {
+  installClusterSourceStyles();
   registerStoredBuilderTheme();
   sidebarEntries.forEach(entry => registerSidebarEntry(entry));
   registerRoute(themeBuilderRoute);

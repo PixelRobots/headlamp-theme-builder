@@ -1,5 +1,4 @@
 import { ThemeProvider } from '@mui/material/styles';
-import CssBaseline from '@mui/material/CssBaseline';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import Button from '@mui/material/Button';
@@ -19,8 +18,11 @@ import HeadlampLogoDark from '../assets/headlamp-logo-dark.svg?raw';
 import HeadlampLogoLight from '../assets/headlamp-logo-light.svg?raw';
 import { themeToMui } from '../utils/themeToMui';
 import type { HeadlampTheme } from '../types/theme';
+import { selectLogo, type LogoVariants } from '../utils/logos';
+import { contrastRatio } from '../utils/contrast';
+import { searchHintColor, terminalColors } from '../utils/headlampFallbacks';
 
-const NAV_ITEMS = ['Cluster', 'Workloads', 'Storage', 'Network', 'Security', 'Settings'];
+const NAV_ITEMS = ['Clusters', 'Workloads', 'Storage', 'Network', 'Security', 'Settings'];
 
 const PODS = [
   { name: 'web-6d9f4b', namespace: 'default', status: 'Running' },
@@ -35,16 +37,16 @@ function svgToDataUrl(svg: string): string {
 interface Props {
   theme: HeadlampTheme;
   logoDataUrl: string | null;
+  logoVariants: LogoVariants;
   highlightedPath: string | null;
 }
 
-export default function Preview({ theme, logoDataUrl, highlightedPath }: Props) {
+export default function Preview({ theme, logoDataUrl, logoVariants, highlightedPath }: Props) {
   const muiTheme = themeToMui(theme);
-  const defaultLargeLogo = svgToDataUrl(theme.base === 'dark' ? HeadlampLogoLight : HeadlampLogoDark);
-  const terminalBackground = theme.terminal?.background ?? (theme.base === 'dark' ? '#1e1e1e' : '#ffffff');
-  const terminalForeground = theme.terminal?.foreground ?? theme.text.primary;
-  const terminalCursor = theme.terminal?.cursor ?? theme.primary;
-  const terminalAnsi = theme.terminal?.ansi ?? {};
+  const navbarMode = (contrastRatio(theme.navbar.background, '#ffffff') ?? 0) > 3 ? 'dark' : 'light';
+  const defaultLargeLogo = svgToDataUrl(navbarMode === 'dark' ? HeadlampLogoLight : HeadlampLogoDark);
+  const logo = selectLogo(logoDataUrl, logoVariants, navbarMode, 'large');
+  const terminal = terminalColors(theme);
   function selectedTextColor(bg: string): string {
     try {
       return muiTheme.palette.getContrastText(bg);
@@ -67,13 +69,14 @@ export default function Preview({ theme, logoDataUrl, highlightedPath }: Props) 
 
   return (
     <ThemeProvider theme={muiTheme}>
-      <CssBaseline />
       <Box
         sx={{
           display: 'flex',
           flexDirection: 'column',
           height: '100%',
           bgcolor: 'background.default',
+          color: 'text.primary',
+          fontFamily: muiTheme.typography.fontFamily,
           overflow: 'hidden',
           border: '1px solid',
           borderColor: 'divider',
@@ -95,8 +98,8 @@ export default function Preview({ theme, logoDataUrl, highlightedPath }: Props) 
           <Toolbar variant="dense">
             <Box
               component="img"
-              src={logoDataUrl ?? defaultLargeLogo}
-              alt={logoDataUrl ? 'custom logo' : 'Headlamp logo'}
+              src={logo ?? defaultLargeLogo}
+              alt={logo ? 'custom logo' : 'Headlamp logo'}
               sx={{ height: 28, maxWidth: 136, objectFit: 'contain', mr: 1 }}
             />
             <Box sx={{ flex: 1 }} />
@@ -109,9 +112,9 @@ export default function Preview({ theme, logoDataUrl, highlightedPath }: Props) 
                 border: '1px solid',
                 borderColor: 'currentColor',
                 borderRadius: 1,
-                color: theme.navbar.searchHint ?? theme.navbar.color,
+                bgcolor: theme.background.default,
+                color: searchHintColor(theme),
                 fontSize: '0.68rem',
-                opacity: 0.9,
                 ...highlight(['navbar.searchHint']),
                 ...highlightTransition,
               }}
@@ -149,7 +152,7 @@ export default function Preview({ theme, logoDataUrl, highlightedPath }: Props) 
           >
             <List dense disablePadding>
               {NAV_ITEMS.map((item, i) => {
-                const isSelected = i === 1;
+                const isSelected = i === 0;
                 return (
                   <ListItemButton
                     key={item}
@@ -175,9 +178,24 @@ export default function Preview({ theme, logoDataUrl, highlightedPath }: Props) 
                           ? `${theme.sidebar.selectedBackground} !important`
                           : 'rgba(255,255,255,0.07)',
                       },
+                      '& .MuiListItemText-secondary': {
+                        color: 'inherit',
+                        fontStyle: 'italic',
+                      },
                     }}
                   >
-                    <ListItemText primary={item} slotProps={{ primary: { sx: { fontSize: '0.8rem' } } }} />
+                    <ListItemText
+                      primary={item}
+                      secondary={isSelected ? (
+                        <Box component="span">
+                          <Typography variant="caption" sx={{ display: 'block' }}>my-cluster</Typography>
+                          <Typography variant="caption" sx={{ display: 'block', color: 'inherit', overflowWrap: 'anywhere' }}>
+                            Kubeconfig · ~/.kube/config
+                          </Typography>
+                        </Box>
+                      ) : undefined}
+                      sx={{ '& .MuiListItemText-primary': { fontSize: '0.8rem' } }}
+                    />
                   </ListItemButton>
                 );
               })}
@@ -207,7 +225,7 @@ export default function Preview({ theme, logoDataUrl, highlightedPath }: Props) 
                 },
               }}
             >
-              Pods
+              Namespaces
             </Box>
             <Button
               size="small"
@@ -278,7 +296,6 @@ export default function Preview({ theme, logoDataUrl, highlightedPath }: Props) 
                   href="#"
                   underline="hover"
                   sx={{
-                    color: theme.link.color,
                     ...highlight(['link.color']),
                     ...highlightTransition,
                   }}
@@ -295,6 +312,10 @@ export default function Preview({ theme, logoDataUrl, highlightedPath }: Props) 
                   Create
                 </Button>
                 <Button variant="outlined" size="small">View logs</Button>
+                <Button variant="contained" color="secondary" size="small"
+                  sx={{ ...highlight(['secondary', 'secondaryContrastText']), ...highlightTransition }}>
+                  Secondary
+                </Button>
                 <Button variant="text" size="small">Delete</Button>
               </Box>
             </Box>
@@ -343,7 +364,6 @@ export default function Preview({ theme, logoDataUrl, highlightedPath }: Props) 
                           underline="hover"
                           sx={{
                             fontSize: '0.78rem',
-                            color: theme.link.color,
                             ...highlight(['link.color']),
                             ...highlightTransition,
                           }}
@@ -373,10 +393,10 @@ export default function Preview({ theme, logoDataUrl, highlightedPath }: Props) 
               </Table>
             </Box>
 
-            <Box
+            {terminal ? <Box
               sx={{
-                bgcolor: terminalBackground,
-                color: terminalForeground,
+                bgcolor: terminal.background,
+                color: terminal.foreground,
                 borderRadius: 1,
                 border: '1px solid',
                 borderColor: 'divider',
@@ -388,29 +408,33 @@ export default function Preview({ theme, logoDataUrl, highlightedPath }: Props) 
                 ...highlightTransition,
               }}
             >
-              <Box component="span" sx={{ color: terminalCursor }}>
+              <Box component="span" sx={{ color: terminal.cursor }}>
                 $
               </Box>{' '}
               kubectl logs deploy/api
               <br />
-              <Box component="span" sx={{ color: terminalForeground }}>
+              <Box component="span" sx={{ color: terminal.foreground }}>
                 server started on :8080
               </Box>
               <br />
-              <Box component="span" sx={{ color: terminalAnsi.green ?? terminalForeground }}>
+              <Box component="span" sx={{ color: terminal.ansi.green }}>
                 status=ok
               </Box>{' '}
-              <Box component="span" sx={{ color: terminalAnsi.yellow ?? terminalForeground }}>
+              <Box component="span" sx={{ color: terminal.ansi.yellow }}>
                 warnings=1
               </Box>{' '}
-              <Box component="span" sx={{ color: terminalAnsi.red ?? terminalForeground }}>
+              <Box component="span" sx={{ color: terminal.ansi.red }}>
                 errors=0
               </Box>
               <br />
-              <Box component="span" sx={{ color: terminalCursor }}>
+              <Box component="span" sx={{ color: terminal.cursor }}>
                 _
               </Box>
-            </Box>
+            </Box> : (
+              <Typography variant="caption" color="error">
+                Terminal preview unavailable until its background and text colours are valid hex colours.
+              </Typography>
+            )}
           </Box>
         </Box>
       </Box>

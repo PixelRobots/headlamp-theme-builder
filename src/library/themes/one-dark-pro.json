@@ -9,6 +9,7 @@
       "base": "dark",
       "primary": "#61afef",
       "secondary": "#3b4048",
+      "secondaryContrastText": "#abb2bf",
       "text": { "primary": "#abb2bf" },
       "link": { "color": "#61afef" },
       "background": { "default": "#282c34", "surface": "#313640", "muted": "#3b4048" },

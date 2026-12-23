@@ -48,8 +48,9 @@ export default function InstallInstructionsDialog({
       <DialogTitle sx={{ fontWeight: 700 }}>Plugin downloaded</DialogTitle>
       <DialogContent dividers>
         <Typography component="p" variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          The <strong>.{format}</strong> file contains only the files Headlamp needs to load the
-          generated theme plugin: <strong>main.js</strong> and <strong>package.json</strong>.
+          The <strong>.{format}</strong> file contains the files Headlamp needs to load the
+          generated theme plugin: <strong>main.js</strong> and <strong>package.json</strong>,
+          plus <strong>theme-source.json</strong> for re-importing the theme.
         </Typography>
         <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1 }}>
           Install it in Headlamp
@@ -106,6 +107,11 @@ export default function InstallInstructionsDialog({
         </Box>
         <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: 'block' }}>
           Detected OS: {os === 'windows' ? 'Windows' : os === 'mac' ? 'macOS' : 'Linux'}
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
+          In Headlamp 0.47 or later, configure Quick swap theme in Settings to choose the installed
+          light and dark themes. Select Custom quick theme choices for a fixed pair, or use Follow
+          system appearance to switch with your system.
         </Typography>
       </DialogContent>
       <DialogActions>

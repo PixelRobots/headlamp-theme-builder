@@ -1,5 +1,6 @@
 import { createTheme } from '@mui/material/styles';
 import type { HeadlampTheme } from '../types/theme';
+import { headlampLinkColor } from './headlampLink';
 
 /**
  * Convert a HeadlampTheme object into a MUI theme so the Preview
@@ -10,7 +11,7 @@ export function themeToMui(t: HeadlampTheme) {
     palette: {
       mode: t.base,
       primary: { main: t.primary },
-      secondary: { main: t.secondary },
+      secondary: { main: t.secondary, contrastText: t.secondaryContrastText ?? '#000000' },
       text: { primary: t.text.primary },
       background: {
         default: t.background.default,
@@ -24,6 +25,9 @@ export function themeToMui(t: HeadlampTheme) {
       borderRadius: t.radius ?? 4,
     },
     components: {
+      MuiLink: {
+        styleOverrides: { root: { color: headlampLinkColor(t) } },
+      },
       MuiButton: {
         styleOverrides: {
           root: {

@@ -6,6 +6,7 @@ import {
 } from '../library/themeLibrary';
 import type { HeadlampTheme } from '../types/theme';
 import { assertValidThemes } from './themeValidation';
+import { readLogoVariants } from './logos';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -104,7 +105,7 @@ export function getImportedThemes(data: unknown): HeadlampTheme[] {
   }
 
   assertValidThemes(themes);
-  return themes.map(theme => completeTheme(theme as HeadlampTheme));
+  return themes.map(theme => completeTheme(theme as HeadlampTheme, true));
 }
 
 export function getImportedLogoDataUrl(data: unknown): string | null {
@@ -113,6 +114,10 @@ export function getImportedLogoDataUrl(data: unknown): string | null {
   }
 
   return typeof data.logoDataUrl === 'string' ? data.logoDataUrl : null;
+}
+
+export function getImportedLogoVariants(data: unknown) {
+  return isRecord(data) ? readLogoVariants(data.logoVariants) : {};
 }
 
 export function getImportedLibraryEntry(data: unknown, fallbackName = 'Imported Theme'): ThemeLibraryEntry {
@@ -133,6 +138,8 @@ export function getImportedLibraryEntry(data: unknown, fallbackName = 'Imported 
       ),
       jsonUrl: typeof data.jsonUrl === 'string' ? data.jsonUrl : undefined,
       themes: data.themes,
+      logoDataUrl: getImportedLogoDataUrl(data),
+      logoVariants: getImportedLogoVariants(data),
     });
   }
 
@@ -156,5 +163,7 @@ export function getImportedLibraryEntry(data: unknown, fallbackName = 'Imported 
     tags: ['imported'],
     jsonUrl: sourceUrl,
     themes,
+    logoDataUrl: getImportedLogoDataUrl(data),
+    logoVariants: getImportedLogoVariants(data),
   };
 }

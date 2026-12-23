@@ -1,16 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import Paper from '@mui/material/Paper';
 import Popper from '@mui/material/Popper';
 import Tooltip from '@mui/material/Tooltip';
+import Button from '@mui/material/Button';
 import { useTheme } from '@mui/material/styles';
 import { HexColorPicker, HexColorInput } from 'react-colorful';
 
 interface ColorFieldProps {
   label: string;
-  value: string;
+  value: string | undefined;
   onChange: (v: string) => void;
+  automatic?: boolean;
+  onReset?: () => void;
   description: string;
   onHighlight: () => void;
   onClearHighlight: () => void;
@@ -26,6 +29,8 @@ export default function ColorField({
   label,
   value,
   onChange,
+  automatic,
+  onReset,
   description,
   onHighlight,
   onClearHighlight,
@@ -33,6 +38,7 @@ export default function ColorField({
 }: ColorFieldProps) {
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const pickerRef = useRef<HTMLDivElement | null>(null);
+  const pickerId = useId();
   const theme = useTheme();
 
   useEffect(() => {
@@ -56,10 +62,21 @@ export default function ColorField({
     }
 
     document.addEventListener('pointerdown', handlePointerDown, true);
-    return () => document.removeEventListener('pointerdown', handlePointerDown, true);
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setAnchorEl(null);
+        currentAnchor.focus();
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown, true);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, [anchorEl]);
 
   const togglePicker = (element: HTMLElement) => {
+    if (!value) return;
     setAnchorEl(current => (current ? null : element));
   };
 
@@ -95,30 +112,47 @@ export default function ColorField({
       {/* Swatch + hex row */}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
         <Box
+          component="button"
+          type="button"
           onClick={e => togglePicker(e.currentTarget)}
+          disabled={!value}
+          aria-label={`Edit ${label} colour`}
+          title={description}
+          aria-expanded={Boolean(anchorEl)}
+          aria-controls={anchorEl ? pickerId : undefined}
           sx={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 1,
+            p: 0,
+            border: 0,
+            bgcolor: 'transparent',
+            cursor: value ? 'pointer' : 'not-allowed',
+            '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
+          }}
+        >
+          <Box sx={{
             width: 32,
             height: 24,
             borderRadius: '4px',
             border: `2px solid ${theme.palette.divider}`,
             bgcolor: value,
-            cursor: 'pointer',
             flexShrink: 0,
-            '&:hover': { borderColor: 'text.secondary' },
-          }}
-        />
-        <Typography
-          variant="body2"
-          sx={{
-            fontSize: '0.75rem',
-            fontFamily: 'monospace',
-            color: 'text.secondary',
-            cursor: 'pointer',
-          }}
-          onClick={e => togglePicker(e.currentTarget)}
-        >
-          {value.toUpperCase()}
-        </Typography>
+          }} />
+          <Typography component="span" variant="body2" sx={{
+            fontSize: '0.75rem', fontFamily: 'monospace', color: 'text.secondary',
+          }}>
+            {value?.toUpperCase() ?? 'Unavailable'}
+          </Typography>
+        </Box>
+        {automatic && (
+          <Typography variant="caption" color="text.secondary">Auto</Typography>
+        )}
+        {onReset && !automatic && (
+          <Button size="small" onClick={onReset} aria-label={`Use automatic ${label} colour`}>
+            Auto
+          </Button>
+        )}
       </Box>
 
       {contrast && (
@@ -165,13 +199,15 @@ export default function ColorField({
         placement="bottom-start"
         sx={{ zIndex: theme.zIndex.modal }}
       >
-        <Paper ref={pickerRef} elevation={6}>
-          <Box sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 1 }}>
+        <Paper ref={pickerRef} elevation={6} id={pickerId} role="dialog" aria-label={`${label} colour picker`}>
+          {value && <Box sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 1 }}>
             <HexColorPicker color={value} onChange={onChange} />
             <HexColorInput
               color={value}
               onChange={onChange}
               prefixed
+              autoFocus
+              aria-label={`${label} hex colour`}
               style={{
                 width: '100%',
                 padding: '4px 8px',
@@ -182,7 +218,7 @@ export default function ColorField({
                 boxSizing: 'border-box',
               }}
             />
-          </Box>
+          </Box>}
         </Paper>
       </Popper>
     </Box>

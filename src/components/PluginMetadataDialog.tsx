@@ -14,8 +14,9 @@ interface Props {
   open: boolean;
   initialName: string;
   hasBothThemes: boolean;
+  singleThemeName?: string;
   onClose: () => void;
-  onConfirm: (metadata: PluginMetadata, includeBothThemes: boolean) => void;
+  onConfirm: (metadata: PluginMetadata, includeBothThemes: boolean, defaultTheme: boolean) => void;
 }
 
 function slugify(value: string): string {
@@ -34,6 +35,7 @@ export default function PluginMetadataDialog({
   open,
   initialName,
   hasBothThemes,
+  singleThemeName,
   onClose,
   onConfirm,
 }: Props) {
@@ -42,6 +44,7 @@ export default function PluginMetadataDialog({
   const [description, setDescription] = useState('');
   const [author, setAuthor] = useState('');
   const [includeBothThemes, setIncludeBothThemes] = useState(true);
+  const [defaultTheme, setDefaultTheme] = useState(false);
 
   useEffect(() => {
     if (!open) {
@@ -53,6 +56,7 @@ export default function PluginMetadataDialog({
     setDescription(`Headlamp theme plugin: ${initialName}`);
     setAuthor('');
     setIncludeBothThemes(true);
+    setDefaultTheme(false);
   }, [initialName, open]);
 
   const packageName = slugify(name);
@@ -101,9 +105,16 @@ export default function PluginMetadataDialog({
                 onChange={e => setIncludeBothThemes(e.target.checked)}
               />
             }
-            label="Include both light and dark themes in one plugin"
+            label={`Include both light and dark themes in one plugin${singleThemeName ? ` (otherwise: ${singleThemeName})` : ''}`}
           />
         )}
+        <FormControlLabel
+          control={<Checkbox checked={defaultTheme} onChange={e => setDefaultTheme(e.target.checked)} />}
+          label={`Use ${singleThemeName ?? 'this theme'} as the default when no theme is selected`}
+        />
+        <Typography variant="caption" color="text.secondary">
+          Existing user choices and administrator settings take precedence. Supported by Headlamp 0.47 or later.
+        </Typography>
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>Cancel</Button>
@@ -118,7 +129,8 @@ export default function PluginMetadataDialog({
                 description,
                 author: author || undefined,
               },
-              hasBothThemes && includeBothThemes
+              hasBothThemes && includeBothThemes,
+              defaultTheme
             )
           }
         >

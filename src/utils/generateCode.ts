@@ -1,6 +1,9 @@
 import type { HeadlampTheme } from '../types/theme';
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
+import { CLUSTER_SOURCE_CSS, CLUSTER_SOURCE_STYLE_ID } from './clusterSourceStyles';
+import { customThemeNames } from './themeNames';
+import { resolvedLogos, type LogoVariants } from './logos';
 
 /** Serialise a value for inclusion in a TypeScript source file. */
 function serialize(v: unknown, indent = 2): string {
@@ -47,9 +50,12 @@ export interface ThemeSourceMetadata {
 export interface GeneratedThemePluginOptions {
   source?: ThemeSourceMetadata;
   format?: 'zip' | 'tar.gz';
+  defaultThemeIndex?: number;
+  logoVariants?: LogoVariants;
 }
 
 export function generateThemesTs(themes: HeadlampTheme[]): string {
+  themes = customThemeNames(themes);
   const varNames = themes.map((_, i) => `theme${i}`);
   const declarations = themes
     .map(
@@ -68,28 +74,40 @@ export function generateThemesTs(themes: HeadlampTheme[]): string {
   ].join('\n');
 }
 
-export function generateIndexTsx(logoDataUrl?: string | null): string {
+export function generateIndexTsx(logoDataUrl?: string | null, defaultThemeIndex?: number, logoVariants: LogoVariants = {}): string {
+  const logos = resolvedLogos(logoDataUrl, logoVariants);
+  const hasLogo = Boolean(logos.light.large);
   return [
-    logoDataUrl
+    hasLogo
       ? `import { AppLogoProps, registerAppLogo, registerAppTheme } from '@kinvolk/headlamp-plugin/lib';`
       : `import { registerAppTheme } from '@kinvolk/headlamp-plugin/lib';`,
     `import { themes } from './themes';`,
     '',
+    `if (!document.getElementById(${JSON.stringify(CLUSTER_SOURCE_STYLE_ID)})) {`,
+    `  const style = document.createElement('style');`,
+    `  style.id = ${JSON.stringify(CLUSTER_SOURCE_STYLE_ID)};`,
+    `  style.textContent = ${JSON.stringify(CLUSTER_SOURCE_CSS)};`,
+    `  document.head.appendChild(style);`,
+    `}`,
+    '',
     `const builtInThemeNames = new Set(${JSON.stringify(BUILT_IN_THEME_NAMES)});`,
     '',
     `// Register only custom theme names. Headlamp already provides Light and Dark.`,
-    `themes.filter(theme => !builtInThemeNames.has(theme.name)).forEach(theme => registerAppTheme(theme));`,
+    defaultThemeIndex === undefined
+      ? `themes.forEach(theme => { if (!builtInThemeNames.has(theme.name)) registerAppTheme(theme); });`
+      : `themes.forEach((theme, index) => { if (!builtInThemeNames.has(theme.name)) registerAppTheme(theme, { default: index === ${defaultThemeIndex} }); });`,
     '',
-    ...(logoDataUrl
+    ...(hasLogo
       ? [
-          `const logoDataUrl = ${JSON.stringify(logoDataUrl)};`,
+          `const logos = ${JSON.stringify(logos)};`,
           '',
           `function ThemeBuilderLogo(props: AppLogoProps) {`,
-          `  const { logoType, className } = props;`,
+          `  const { logoType, className, themeName } = props;`,
+          `  const logoDataUrl = logos[themeName === 'dark' ? 'dark' : 'light'][logoType === 'small' ? 'small' : 'large'];`,
           '',
           `  return (`,
           `    <img`,
-          `      src={logoDataUrl}`,
+          `      src={logoDataUrl ?? undefined}`,
           `      alt="logo"`,
           `      className={className}`,
           `      style={{`,
@@ -152,7 +170,7 @@ export function generatePackageJson(
   );
 }
 
-export function downloadThemeJson(themes: HeadlampTheme[], logoDataUrl?: string | null): void {
+export function downloadThemeJson(themes: HeadlampTheme[], logoDataUrl?: string | null, logoVariants: LogoVariants = {}): void {
   const pluginName = themes[0]?.name ?? 'my-theme';
   const safe = slugify(pluginName);
   const data = {
@@ -160,6 +178,7 @@ export function downloadThemeJson(themes: HeadlampTheme[], logoDataUrl?: string 
     exportedAt: new Date().toISOString(),
     themes,
     logoDataUrl: logoDataUrl ?? null,
+    logoVariants,
   };
 
   const blob = new Blob([JSON.stringify(data, null, 2)], {
@@ -168,12 +187,18 @@ export function downloadThemeJson(themes: HeadlampTheme[], logoDataUrl?: string 
   saveAs(blob, `${safe}-headlamp-theme.json`);
 }
 
-function generateCompiledMainJs(themes: HeadlampTheme[], logoDataUrl?: string | null): string {
-  const logoCode = logoDataUrl
+export function generateCompiledMainJs(themes: HeadlampTheme[], logoDataUrl?: string | null, defaultThemeIndex?: number, logoVariants: LogoVariants = {}): string {
+  if (defaultThemeIndex !== undefined && (!Number.isInteger(defaultThemeIndex) || defaultThemeIndex < 0 || defaultThemeIndex >= themes.length)) {
+    throw new Error('The default theme must be included in the plugin.');
+  }
+  themes = customThemeNames(themes);
+  const logos = resolvedLogos(logoDataUrl, logoVariants);
+  const logoCode = logos.light.large
     ? `
-  var logoDataUrl = ${JSON.stringify(logoDataUrl)};
+  var logos = ${JSON.stringify(logos)};
   function ThemeBuilderLogo(props) {
     props = props || {};
+    var logoDataUrl = logos[props.themeName === 'dark' ? 'dark' : 'light'][props.logoType === 'small' ? 'small' : 'large'];
     var style = {
       display: 'block',
       height: props.logoType === 'small' ? '28px' : '32px',
@@ -205,11 +230,18 @@ function generateCompiledMainJs(themes: HeadlampTheme[], logoDataUrl?: string | 
 })(this, function(pluginLib) {
   'use strict';
 
+  if (!document.getElementById(${JSON.stringify(CLUSTER_SOURCE_STYLE_ID)})) {
+    var style = document.createElement('style');
+    style.id = ${JSON.stringify(CLUSTER_SOURCE_STYLE_ID)};
+    style.textContent = ${JSON.stringify(CLUSTER_SOURCE_CSS)};
+    document.head.appendChild(style);
+  }
+
   var themes = ${JSON.stringify(themes, null, 2)};
   var builtInThemeNames = ${JSON.stringify(BUILT_IN_THEME_NAMES)};
-  themes.forEach(function(theme) {
+  themes.forEach(function(theme, index) {
     if (builtInThemeNames.indexOf(theme.name) === -1) {
-      pluginLib.registerAppTheme(theme);
+      pluginLib.registerAppTheme(theme${defaultThemeIndex === undefined ? '' : `, { default: index === ${defaultThemeIndex} }`});
     }
   });
 ${logoCode}
@@ -274,11 +306,12 @@ export async function downloadPlugin(
   metadata?: PluginMetadata,
   options?: GeneratedThemePluginOptions
 ): Promise<void> {
+  themes = customThemeNames(themes);
   const pluginName = themes[0]?.name ?? 'my-theme';
   const safe = slugify(metadata?.name || pluginName);
   const format = options?.format ?? 'zip';
 
-  const mainJs = generateCompiledMainJs(themes, logoDataUrl);
+  const mainJs = generateCompiledMainJs(themes, logoDataUrl, options?.defaultThemeIndex, options?.logoVariants);
   const packageJson = generatePackageJson(pluginName, metadata, options);
   const themeSource = JSON.stringify(
     {
@@ -288,6 +321,8 @@ export async function downloadPlugin(
       source: options?.source ?? null,
       themes,
       logoDataUrl: logoDataUrl ?? null,
+      logoVariants: options?.logoVariants ?? {},
+      defaultThemeIndex: options?.defaultThemeIndex ?? null,
     },
     null,
     2

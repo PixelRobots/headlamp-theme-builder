@@ -1,5 +1,7 @@
 import type { HeadlampTheme } from '../types/theme';
 import { contrastRatio } from './contrast';
+import { headlampLinkColor } from './headlampLink';
+import { searchHintContrastColor, terminalColors } from './headlampFallbacks';
 
 type RawTheme = Partial<HeadlampTheme> & Pick<HeadlampTheme, 'name' | 'base'>;
 
@@ -52,6 +54,7 @@ const REQUIRED_STRING_PATHS = [
 ] as const;
 
 const OPTIONAL_HEX_PATHS = [
+  'secondaryContrastText',
   'navbar.searchHint',
   'terminal.background',
   'terminal.foreground',
@@ -157,14 +160,20 @@ export function assertValidThemes(themes: RawTheme[]): void {
 }
 
 function addContrastWarnings(theme: HeadlampTheme, label: string, warnings: string[]) {
+  const terminal = terminalColors(theme);
   const checks: ContrastCheck[] = [
+    {
+      foreground: theme.secondaryContrastText ?? '#000000',
+      background: theme.secondary,
+      label: 'secondary text against secondary background',
+    },
     {
       foreground: theme.text.primary,
       background: theme.background.default,
       label: 'body text against page background',
     },
     {
-      foreground: theme.link.color,
+      foreground: headlampLinkColor(theme),
       background: theme.background.default,
       label: 'link colour against page background',
     },
@@ -174,9 +183,9 @@ function addContrastWarnings(theme: HeadlampTheme, label: string, warnings: stri
       label: 'navbar text against navbar background',
     },
     {
-      foreground: theme.navbar.searchHint,
-      background: theme.navbar.background,
-      label: 'navbar search hint against navbar background',
+      foreground: searchHintContrastColor(theme),
+      background: theme.background.default,
+      label: 'navbar search hint against search background',
       minimum: 3,
     },
     {
@@ -190,13 +199,13 @@ function addContrastWarnings(theme: HeadlampTheme, label: string, warnings: stri
       label: 'nested selected sidebar text against sidebar background',
     },
     {
-      foreground: theme.terminal?.foreground,
-      background: theme.terminal?.background,
+      foreground: terminal?.foreground,
+      background: terminal?.background,
       label: 'terminal text against terminal background',
     },
     {
-      foreground: theme.terminal?.cursor,
-      background: theme.terminal?.background,
+      foreground: terminal?.cursor,
+      background: terminal?.background,
       label: 'terminal cursor against terminal background',
       minimum: 3,
     },
@@ -216,22 +225,17 @@ function addContrastWarnings(theme: HeadlampTheme, label: string, warnings: stri
     }
   });
 
-  const terminalBackground = theme.terminal?.background;
-  const terminalAnsi = theme.terminal?.ansi;
-  if (!terminalBackground || !terminalAnsi) {
+  if (!terminal) {
     return;
   }
 
   Object.entries(TERMINAL_ANSI_LABELS).forEach(([key, ansiLabel]) => {
-    const value = terminalAnsi[key as keyof typeof terminalAnsi];
-    if (!value) {
-      return;
-    }
-
-    const ratio = contrastRatio(value, terminalBackground);
+    const ansiKey = key as keyof typeof terminal.ansi;
+    const ratio = contrastRatio(terminal.ansi[ansiKey], terminal.background);
     if (ratio !== null && ratio < 3) {
+      const automatic = theme.terminal?.ansi?.[ansiKey] === undefined ? ' (automatic)' : '';
       warnings.push(
-        `${label}: ${ansiLabel} against terminal background is ${ratio.toFixed(1)}:1; recommended minimum is 3:1.`
+        `${label}: ${ansiLabel}${automatic} against terminal background is ${ratio.toFixed(1)}:1; recommended minimum is 3:1.`
       );
     }
   });
