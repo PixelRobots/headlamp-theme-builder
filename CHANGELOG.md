@@ -2,7 +2,7 @@
 
 All notable changes to Headlamp Theme Builder are documented here.
 
-## Unreleased
+## v1.4.0 - 2026-12-23
 
 ### Website & Plugin
 - Persist website drafts and logos locally, warn when autosave fails, and protect saved drafts when opening share links.

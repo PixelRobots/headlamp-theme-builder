@@ -1,4 +1,4 @@
-version: 1.3.0
+version: 1.4.0
 name: headlamp-theme-builder
 category: skip-prediction
 displayName: Headlamp Theme Builder
@@ -43,7 +43,7 @@ install: |
       plugins:
         - name: headlamp-theme-builder
           source: https://artifacthub.io/packages/headlamp/headlamp-theme-builder/headlamp-theme-builder
-          version: 1.3.0
+          version: 1.4.0
       installOptions:
         parallel: true
         maxConcurrent: 2
@@ -63,7 +63,7 @@ maintainers:
 provider:
   name: Pixelrobots
 annotations:
-  headlamp/plugin/archive-url: "https://github.com/PixelRobots/headlamp-theme-builder/releases/download/v1.3.0/headlamp-theme-builder-1.3.0.tar.gz"
-  headlamp/plugin/archive-checksum: "SHA256:648f2d800a5b26c26ed3d8a5f690a55f99b59e3c3a4df717f02888c241be5148"
-  headlamp/plugin/version-compat: ">=0.22"
+  headlamp/plugin/archive-url: "https://github.com/PixelRobots/headlamp-theme-builder/releases/download/v1.4.0/headlamp-theme-builder-1.4.0.tar.gz"
+  headlamp/plugin/archive-checksum: "SHA256:ec83850e6cfc2681211290c4a851b2ee6da06b58ae1fc5499500bbd7668c3e7a"
+  headlamp/plugin/version-compat: ">=0.47"
   headlamp/plugin/distro-compat: "in-cluster,web,docker-desktop,desktop"
